@@ -7,11 +7,31 @@ import streamlit as st
 from frontend.telemetry_utils import (
     REFRESH_INTERVAL_SECONDS,
     build_interactive_line_chart,
+    fetch_alerts,
     fetch_telemetry,
+    format_elapsed_time,
     format_metric_delta,
     get_connection_status,
     prepare_telemetry_dataframe,
 )
+
+
+def render_active_alerts_banner() -> None:
+    """
+    Exibe um aviso discreto no painel ao vivo quando houver alertas preditivos ativos
+    confirmados por persistência temporal (debounce >= 3 leituras).
+    """
+    active_alerts = fetch_alerts(limit=3, status="ACTIVE", timeout_seconds=0.8)
+    if not active_alerts:
+        return
+    latest_alert = active_alerts[0]
+    severity = latest_alert.get("severity", "ALTA")
+    anomaly_type = latest_alert.get("anomaly_type", "Anomalia detectada")
+    count = latest_alert.get("consecutive_count", 3)
+    st.warning(
+        f"⚠️ **Alerta Preditivo Ativo ({severity}):** {anomaly_type} "
+        f"({count} leituras consecutivas) — consulte a aba **🤖 Diagnóstico Preditivo (IA)**."
+    )
 
 
 def render_connection_banner(latest_timestamp: pd.Timestamp) -> None:
@@ -19,15 +39,16 @@ def render_connection_banner(latest_timestamp: pd.Timestamp) -> None:
     Exibe o indicador visual de status da conexão 4G/MQTTS do veículo.
     """
     is_online, elapsed_seconds = get_connection_status(latest_timestamp)
+    elapsed_text = format_elapsed_time(elapsed_seconds)
     if is_online:
         st.success(
             f"🟢 Veículo Conectado / Online (Transmissão 4G Ativa) — "
-            f"Última leitura há {elapsed_seconds:.1f} s"
+            f"Última leitura há {elapsed_text}"
         )
     else:
         st.error(
             f"🔴 Sinal Desconectado / Carro Desligado — "
-            f"Última leitura há {elapsed_seconds:.1f} s"
+            f"Última leitura há {elapsed_text}"
         )
 
 
@@ -88,6 +109,7 @@ def render_dashboard(data: list[dict[str, Any]], interactive_mode: bool = False)
     previous = df.iloc[-2] if len(df) >= 2 else None
 
     render_connection_banner(latest["timestamp"])
+    render_active_alerts_banner()
     _render_kpis(latest, previous)
 
     plot_df = df
@@ -130,21 +152,22 @@ def render_dashboard(data: list[dict[str, Any]], interactive_mode: bool = False)
             "Aguardando ao menos duas leituras consecutivas de velocidade para calcular a aceleração.",
         ),
     ]
-    chart_df = plot_df.set_index("local_timestamp")
     for col_name, label, color, empty_msg in chart_specs:
         if empty_msg is not None and plot_df[col_name].dropna().empty:
             st.write(f"**{label}**")
             st.info(empty_msg)
             continue
 
-        if interactive_mode:
-            st.altair_chart(
-                build_interactive_line_chart(plot_df, col_name, label, color),
-                use_container_width=True,
-            )
-        else:
-            st.write(f"**{label}**")
-            st.line_chart(chart_df[col_name], color=color)
+        st.altair_chart(
+            build_interactive_line_chart(
+                plot_df,
+                col_name,
+                label,
+                color,
+                interactive=interactive_mode,
+            ),
+            use_container_width=True,
+        )
 
     st.subheader("Análise de Condução (RPM vs Velocidade)")
     st.caption(

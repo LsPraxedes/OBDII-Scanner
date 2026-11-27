@@ -15,6 +15,7 @@ from frontend.telemetry_utils import (
     build_interactive_line_chart,
     build_overview_detail_charts,
     downsample_for_chart,
+    format_elapsed_time,
 )
 from scripts.verify_e2e import analyze_telemetry_records
 
@@ -116,6 +117,18 @@ def test_connection_status_online_and_offline_thresholds():
     is_online, elapsed = get_connection_status(offline_ts, now_utc=now)
     assert is_online is False
     assert elapsed == pytest.approx(5.0)
+
+
+def test_format_elapsed_time_omits_zero_leading_units():
+    """
+    Garante formatação progressiva (dias, horas, minutos, segundos) omitindo unidades
+    superiores quando o tempo decorrido for menor que 1 unidade correspondente.
+    """
+    assert format_elapsed_time(4.2) == "4 s"
+    assert format_elapsed_time(75.0) == "1 min 15 s"
+    assert format_elapsed_time(3665.0) == "1 h 1 min 5 s"
+    assert format_elapsed_time(90061.0) == "1 dia 1 h 1 min 1 s"
+    assert format_elapsed_time(172805.0) == "2 dias 0 h 0 min 5 s"
 
 
 def test_verify_e2e_analysis_frequency_and_packet_loss():
@@ -269,7 +282,10 @@ def test_altair_chart_builders_compile_specs():
         df,
         [("rpm", "RPM", "#FF4B4B"), ("speed", "Velocidade (km/h)", "#0068C9")],
     )
-    assert "vconcat" in combined.to_dict()
+    combined_spec = combined.to_dict()
+    assert "vconcat" in combined_spec
+    # Garante que o gráfico de área da visão geral não empilhe (some) valores no eixo Y
+    assert combined_spec["vconcat"][0]["encoding"]["y"]["stack"] is None
 
 
 def _run_all_pages_for_apptest(page_name: str, sample_days: list[dict], sample_data: list[dict]) -> None:
@@ -286,6 +302,8 @@ def _run_all_pages_for_apptest(page_name: str, sample_days: list[dict], sample_d
     with (
         patch("frontend.views.common.fetch_telemetry_days", return_value=sample_days),
         patch("frontend.views.common.fetch_telemetry", return_value=sample_data),
+        patch("frontend.views.live.fetch_alerts", return_value=[]),
+        patch("frontend.views.ai_diagnostics.fetch_diagnostics", return_value=None),
     ):
         if page_name == "live_paused":
             render_dashboard(sample_data, interactive_mode=True)
@@ -335,5 +353,5 @@ def test_new_views_render_cleanly_in_streamlit():
                 "sample_data": sample_data,
             },
         )
-        at.run()
+        at.run(timeout=15)
         assert not at.exception, f"Falha na página {page_key}: {at.exception}"

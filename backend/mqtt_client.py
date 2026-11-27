@@ -3,7 +3,8 @@ import logging
 import ssl
 import paho.mqtt.client as mqtt
 from pydantic import ValidationError
-from backend.database import SessionLocal, Telemetry
+from backend.database import SessionLocal, Telemetry, normalize_to_naive_utc
+from backend.ml.alert_engine import evaluate_and_persist_online_alerts
 from backend.schemas.telemetry import TelemetryCreate
 from backend.config import MQTT_BROKER, MQTT_PORT, MQTT_TOPIC, CA_CERT_PATH
 
@@ -24,14 +25,21 @@ def on_message(client, userdata, msg):
         data = json.loads(payload_str)
         # Pydantic validation
         telemetry_data = TelemetryCreate(**data)
+        payload_dict = telemetry_data.model_dump(exclude_none=True)
+        if "timestamp" in payload_dict and payload_dict["timestamp"] is not None:
+            payload_dict["timestamp"] = normalize_to_naive_utc(payload_dict["timestamp"])
         
         # Save to database
         db = SessionLocal()
         try:
-            db_telemetry = Telemetry(**telemetry_data.model_dump())
+            db_telemetry = Telemetry(**payload_dict)
             db.add(db_telemetry)
             db.commit()
             logger.info("Telemetry data saved successfully from MQTT.")
+            try:
+                evaluate_and_persist_online_alerts(db)
+            except Exception as alert_err:
+                logger.warning(f"Alert evaluation skipped after MQTT save: {alert_err}")
         except Exception as e:
             db.rollback()
             logger.error(f"Database error while saving MQTT data: {e}")

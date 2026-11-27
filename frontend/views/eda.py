@@ -201,6 +201,29 @@ def render_correlation_heatmap(prepared_df: pd.DataFrame) -> None:
     st.altair_chart((heatmap + text).properties(height=300), use_container_width=True)
 
 
+def _format_regime_stats_table(stats: pd.DataFrame) -> pd.DataFrame:
+    """
+    Formata a tabela de estatísticas descritivas por regime para exibição estática
+    com `st.table`, evitando oscilações de redimensionamento do Glide Data Grid
+    (React error #185) quando `st.dataframe` com `use_container_width=True` é
+    renderizado dentro de `st.columns`.
+    """
+    renamed = stats.rename(columns=VARIABLE_LABELS).copy()
+    formatted = pd.DataFrame(index=renamed.index)
+    for column in renamed.columns:
+        values: list[str] = []
+        for idx, value in renamed[column].items():
+            if pd.isna(value):
+                values.append("—")
+            elif idx == "count":
+                values.append(f"{int(round(float(value)))}")
+            else:
+                values.append(f"{float(value):.2f}")
+        formatted[column] = values
+    formatted.index.name = "Estatística"
+    return formatted
+
+
 def render_regime_comparison(prepared_df: pd.DataFrame) -> None:
     """
     Comparação por regime operacional: distribuição das amostras, boxplot de RPM
@@ -239,10 +262,7 @@ def render_regime_comparison(prepared_df: pd.DataFrame) -> None:
             if stats.empty or stats.loc["count"].max() == 0:
                 st.info("Sem amostras neste regime.")
             else:
-                st.dataframe(
-                    stats.rename(columns=VARIABLE_LABELS).round(2),
-                    use_container_width=True,
-                )
+                st.table(_format_regime_stats_table(stats))
 
 
 def render_thresholds_table(prepared_df: pd.DataFrame) -> None:

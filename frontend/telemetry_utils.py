@@ -74,6 +74,120 @@ def fetch_telemetry_days(
     return []
 
 
+def _api_v1_root(api_url: str = API_URL) -> str:
+    """
+    Extrai a URL base `/api/v1` a partir da constante `API_URL`.
+    """
+    stripped = api_url.rstrip("/")
+    if stripped.endswith("/telemetry"):
+        return stripped[: -len("/telemetry")]
+    return stripped
+
+
+def fetch_diagnostics(
+    api_url: str = API_URL,
+    limit: int = 5000,
+    start_time: datetime | None = None,
+    end_time: datetime | None = None,
+    timeout_seconds: float = 10.0,
+) -> dict[str, Any] | None:
+    """
+    Consulta o endpoint `/api/v1/diagnostics` para obter o status do modelo `.pkl`,
+    Índice de Saúde do Motor, série temporal pontuada e alertas com debounce.
+    """
+    diagnostics_url = f"{_api_v1_root(api_url)}/diagnostics"
+    params: dict[str, Any] = {"limit": limit}
+    if start_time is not None:
+        params["start_time"] = start_time.isoformat()
+    if end_time is not None:
+        params["end_time"] = end_time.isoformat()
+
+    try:
+        response = requests.get(diagnostics_url, params=params, timeout=timeout_seconds)
+        if response.status_code == 200:
+            payload = response.json()
+            if isinstance(payload, dict):
+                return payload
+    except requests.exceptions.RequestException:
+        pass
+    return None
+
+
+def fetch_alerts(
+    api_url: str = API_URL,
+    limit: int = 100,
+    start_time: datetime | None = None,
+    end_time: datetime | None = None,
+    severity: str | None = None,
+    status: str | None = None,
+    timeout_seconds: float = 3.0,
+) -> list[dict[str, Any]]:
+    """
+    Consulta a lista de alertas preditivos persistidos em `/api/v1/alerts`.
+    """
+    alerts_url = f"{_api_v1_root(api_url)}/alerts"
+    params: dict[str, Any] = {"limit": limit}
+    if start_time is not None:
+        params["start_time"] = start_time.isoformat()
+    if end_time is not None:
+        params["end_time"] = end_time.isoformat()
+    if severity is not None:
+        params["severity"] = severity
+    if status is not None:
+        params["status"] = status
+
+    try:
+        response = requests.get(alerts_url, params=params, timeout=timeout_seconds)
+        if response.status_code == 200:
+            payload = response.json()
+            if isinstance(payload, list):
+                return payload
+    except requests.exceptions.RequestException:
+        pass
+    return []
+
+
+def acknowledge_alert(
+    alert_id: int,
+    api_url: str = API_URL,
+    timeout_seconds: float = 3.0,
+) -> dict[str, Any] | None:
+    """
+    Envia requisição `PATCH /api/v1/alerts/{alert_id}/acknowledge` para reconhecer um alerta.
+    """
+    ack_url = f"{_api_v1_root(api_url)}/alerts/{alert_id}/acknowledge"
+    try:
+        response = requests.patch(ack_url, timeout=timeout_seconds)
+        if response.status_code == 200:
+            payload = response.json()
+            if isinstance(payload, dict):
+                return payload
+    except requests.exceptions.RequestException:
+        pass
+    return None
+
+
+def dismiss_alert(
+    alert_id: int,
+    api_url: str = API_URL,
+    timeout_seconds: float = 3.0,
+) -> dict[str, Any] | None:
+    """
+    Envia requisição `PATCH /api/v1/alerts/{alert_id}/dismiss` para marcar um alerta
+    como falso positivo (`FALSE_POSITIVE`), auxiliando no retreinamento do modelo.
+    """
+    dismiss_url = f"{_api_v1_root(api_url)}/alerts/{alert_id}/dismiss"
+    try:
+        response = requests.patch(dismiss_url, timeout=timeout_seconds)
+        if response.status_code == 200:
+            payload = response.json()
+            if isinstance(payload, dict):
+                return payload
+    except requests.exceptions.RequestException:
+        pass
+    return None
+
+
 def local_day_to_utc_range(
     target_date: date,
     tz_offset_minutes: int = DEFAULT_TZ_OFFSET_MINUTES,
@@ -126,7 +240,9 @@ def prepare_telemetry_dataframe(data: list[dict[str, Any]]) -> pd.DataFrame:
     if "timestamp" not in df.columns:
         return pd.DataFrame()
 
-    df["timestamp"] = pd.to_datetime(df["timestamp"], utc=True, errors="coerce")
+    df["timestamp"] = pd.to_datetime(
+        df["timestamp"], utc=True, errors="coerce", format="ISO8601"
+    )
     df = df.dropna(subset=["timestamp"])
     if df.empty:
         return df
@@ -140,6 +256,7 @@ def prepare_telemetry_dataframe(data: list[dict[str, Any]]) -> pd.DataFrame:
     sort_columns = ["timestamp", "id"] if "id" in df.columns else ["timestamp"]
     df = df.sort_values(by=sort_columns, ascending=True).reset_index(drop=True)
     df["local_timestamp"] = df["timestamp"].dt.tz_convert(BRT_TZ).dt.tz_localize(None)
+    df["local_time_label"] = df["local_timestamp"].dt.strftime("%H:%M:%S")
     return compute_acceleration(df)
 
 
@@ -166,6 +283,30 @@ def get_connection_status(
 
     elapsed_seconds = max(0.0, float((reference - ts).total_seconds()))
     return elapsed_seconds < timeout_seconds, elapsed_seconds
+
+
+def format_elapsed_time(elapsed_seconds: float) -> str:
+    """
+    Formata o tempo decorrido em dias, horas, minutos e segundos, omitindo
+    unidades superiores quando o período for menor que a respectiva unidade.
+    """
+    safe_seconds = max(0.0, float(elapsed_seconds))
+    if safe_seconds < 60.0:
+        return f"{safe_seconds:.0f} s"
+
+    total_seconds = int(safe_seconds)
+    days, rem = divmod(total_seconds, 86400)
+    hours, rem = divmod(rem, 3600)
+    minutes, seconds = divmod(rem, 60)
+
+    parts: list[str] = []
+    if days > 0:
+        parts.append(f"{days} {'dia' if days == 1 else 'dias'}")
+    if days > 0 or hours > 0:
+        parts.append(f"{hours} h")
+    parts.append(f"{minutes} min")
+    parts.append(f"{seconds} s")
+    return " ".join(parts)
 
 
 def format_metric_delta(
@@ -216,6 +357,17 @@ def downsample_for_chart(df: pd.DataFrame, max_points: int = MAX_CHART_POINTS) -
     return sampled
 
 
+def _ensure_local_time_label(df: pd.DataFrame, x_col: str) -> pd.DataFrame:
+    """
+    Garante a coluna textual `local_time_label` (HH:MM:SS em BRT) para tooltips
+    sem deslocamento de fuso horário pelo navegador.
+    """
+    result = df.copy()
+    if "local_time_label" not in result.columns:
+        result["local_time_label"] = pd.to_datetime(result[x_col]).dt.strftime("%H:%M:%S")
+    return result
+
+
 def build_interactive_line_chart(
     df: pd.DataFrame,
     y_col: str,
@@ -223,26 +375,41 @@ def build_interactive_line_chart(
     color: str,
     x_col: str = "local_timestamp",
     height: int = 230,
+    interactive: bool = True,
 ) -> alt.Chart:
     """
-    Cria um gráfico de linha Altair com zoom horizontal e arraste (pan) interativo.
+    Cria um gráfico de linha Altair com eixo temporal exibido exatamente em BRT
+    (`scale=alt.Scale(type="utc")` sobre `local_timestamp` já convertido para BRT,
+    evitando deslocamento duplo pelo fuso do navegador) e zoom/pan horizontal opcional.
     """
-    plot_df = downsample_for_chart(df[[x_col, y_col]].dropna())
-    zoom_pan = alt.selection_interval(bind="scales", encodings=["x"])
-    return (
+    needed_cols = [x_col, y_col]
+    if "local_time_label" in df.columns:
+        needed_cols.append("local_time_label")
+    plot_df = _ensure_local_time_label(
+        downsample_for_chart(df[needed_cols].dropna(subset=[x_col, y_col])),
+        x_col=x_col,
+    )
+    chart = (
         alt.Chart(plot_df)
         .mark_line(color=color)
         .encode(
-            x=alt.X(f"{x_col}:T", title="Horário (BRT)"),
+            x=alt.X(
+                f"{x_col}:T",
+                title="Horário (BRT)",
+                scale=alt.Scale(type="utc"),
+            ),
             y=alt.Y(f"{y_col}:Q", title=y_title),
             tooltip=[
-                alt.Tooltip(f"{x_col}:T", title="Horário", format="%H:%M:%S"),
+                alt.Tooltip("local_time_label:N", title="Horário (BRT)"),
                 alt.Tooltip(f"{y_col}:Q", title=y_title, format=".2f"),
             ],
         )
-        .add_params(zoom_pan)
         .properties(height=height)
     )
+    if interactive:
+        zoom_pan = alt.selection_interval(bind="scales", encodings=["x"])
+        chart = chart.add_params(zoom_pan)
+    return chart
 
 
 def build_overview_detail_charts(
@@ -251,29 +418,36 @@ def build_overview_detail_charts(
     x_col: str = "local_timestamp",
 ) -> alt.VConcatChart:
     """
-    Constrói painel Altair no padrão Visão Geral + Detalhe: um seletor arrastável
-    no gráfico superior atua como barra de rolagem e zoom para todos os gráficos abaixo.
+    Constrói painel Altair no padrão Visão Geral + Detalhe em horário BRT exato:
+    um seletor arrastável no gráfico superior atua como barra de rolagem e zoom
+    para todos os gráficos abaixo.
     """
-    plot_df = downsample_for_chart(df)
+    plot_df = _ensure_local_time_label(downsample_for_chart(df), x_col=x_col)
     brush = alt.selection_interval(encodings=["x"])
 
     overview_col = "speed" if not plot_df["speed"].dropna().empty else "rpm"
-    overview_title = "Velocidade (km/h) — Arraste para rolar/ampliar" if overview_col == "speed" else "RPM — Arraste para rolar/ampliar"
+    overview_y_title = "Vel. (km/h)" if overview_col == "speed" else "RPM"
+    overview_chart_title = "Barra de Navegação (arraste um trecho para ampliar/rolar os gráficos abaixo)"
 
     overview = (
         alt.Chart(plot_df[[x_col, overview_col]].dropna())
         .mark_area(color="#4C78A8", opacity=0.35, line={"color": "#4C78A8"})
         .encode(
-            x=alt.X(f"{x_col}:T", title="Visão Geral da Janela (arraste para selecionar trecho)"),
-            y=alt.Y(f"{overview_col}:Q", title=overview_title),
+            x=alt.X(
+                f"{x_col}:T",
+                title="Visão Geral da Janela (BRT)",
+                scale=alt.Scale(type="utc"),
+            ),
+            # stack=None impede que o Vega-Lite some velocidades em timestamps próximos/duplicados
+            y=alt.Y(f"{overview_col}:Q", title=overview_y_title, stack=None),
         )
         .add_params(brush)
-        .properties(height=95)
+        .properties(height=95, title=overview_chart_title)
     )
 
     detail_charts: list[alt.Chart] = []
     for col, title, color in metrics_spec:
-        col_df = plot_df[[x_col, col]].dropna()
+        col_df = plot_df[[x_col, "local_time_label", col]].dropna(subset=[x_col, col])
         if col_df.empty:
             continue
         detail = (
@@ -283,11 +457,11 @@ def build_overview_detail_charts(
                 x=alt.X(
                     f"{x_col}:T",
                     title="Horário (BRT)",
-                    scale=alt.Scale(domain=brush),
+                    scale=alt.Scale(type="utc", domain=brush),
                 ),
                 y=alt.Y(f"{col}:Q", title=title),
                 tooltip=[
-                    alt.Tooltip(f"{x_col}:T", title="Horário", format="%H:%M:%S"),
+                    alt.Tooltip("local_time_label:N", title="Horário (BRT)"),
                     alt.Tooltip(f"{col}:Q", title=title, format=".2f"),
                 ],
             )
