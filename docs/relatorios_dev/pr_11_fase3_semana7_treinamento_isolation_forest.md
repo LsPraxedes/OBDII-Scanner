@@ -86,45 +86,51 @@ Durante a análise de distribuição dos 2.049 registros ativos do `vehicle_data
 
 ## 4. Resultados Reais do Treinamento e Avaliação (`scripts/train_model.py`)
 
-### 4.1. Resumo do Conjunto de Treinamento (`vehicle_data.db`)
-| Métrica | Valor |
-| :--- | :---: |
-| Registros brutos → limpos | 2074 → **2073** |
-| Registros `engine_off` excluídos do treino (e ignorados na inferência) | 24 |
-| Registros com motor em operação usados no treino | **2049** |
-| Hiperparâmetros do `IsolationForest` | `n_estimators=200`, `contamination=0.02`, `random_state=42` |
-| Anomalias detectadas no trajeto real | **41 (2,00 %)** |
-| Quantis do `anomaly_score` no treino | $\min = -0{,}1162$ · $P_{01} = -0{,}0198$ · $P_{05} = 0{,}0442$ · $P_{50} = 0{,}1657$ · $P_{95} = 0{,}2304$ · $\max = 0{,}2312$ |
+> **Atualização CRISP-DM — Iteração 2 (20/11/2026, Base Consolidada para a Monografia):** o pipeline determinístico foi retreinado sobre o banco ampliado (`16/11 + 19/11/2026`), incorporando **trânsito urbano intenso, fase de aquecimento do motor (`62–92 °C`) e cruzeiro rodoviário contínuo (`0–88 km/h`)**, atualizando o artefato `backend/ml/isolation_forest_model.pkl`. As tabelas abaixo apresentam a evolução entre a Iteração 1 e a Iteração 2 (versão final para a monografia).
 
-### 4.2. Distribuição de Anomalias por Regime Operacional
+### 4.1. Resumo do Conjunto de Treinamento (`vehicle_data.db`)
+| Métrica | Iteração 1 (16/11) | Iteração 2 — Final (16/11 + 19/11) |
+| :--- | :---: | :---: |
+| Registros brutos → limpos | 2074 → 2073 | 6851 → **5690** (`1160` duplicados + `1` sentinela `255` removidos) |
+| Registros `engine_off` excluídos do treino (e ignorados na inferência) | 24 | **113** |
+| Registros com motor em operação usados no treino | 2049 | **5577** (`+172,2 %`) |
+| Hiperparâmetros do `IsolationForest` | `n_estimators=200`, `contamination=0.02`, `random_state=42` | `n_estimators=200`, `contamination=0.02`, `random_state=42` |
+| Anomalias detectadas no trajeto real | 41 (2,00 %) | **112 (2,01 %)** |
+| Quantis do `anomaly_score` no treino | $\min=-0{,}1162$ · $P_{01}=-0{,}0198$ · $P_{05}=0{,}0442$ · $P_{50}=0{,}1657$ · $P_{95}=0{,}2304$ · $\max=0{,}2312$ | $\min=-0{,}1002$ · $P_{01}=-0{,}0243$ · $P_{05}=0{,}0299$ · $P_{50}=0{,}1447$ · $P_{95}=0{,}2133$ · $\max=0{,}2146$ |
+
+### 4.2. Distribuição de Anomalias por Regime Operacional (Base Consolidada)
 | Regime | Amostras | Anomalias Detectadas | Taxa no Regime | Score Mínimo | Score Mediano ($P_{50}$) |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| Marcha lenta (`idle`) | 818 | 7 | 0,86 % | −0,1162 | 0,2139 |
-| Em movimento (`driving`) | 1231 | 34 | 2,76 % | −0,1059 | 0,1404 |
+| Marcha lenta (`idle`) | 2185 | 35 | **1,60 %** *(antes 0,86 %)* | −0,0934 | 0,2073 |
+| Em movimento (`driving`) | 3392 | 77 | **2,27 %** *(antes 2,76 %)* | −0,1002 | 0,1272 |
 
-### 4.3. Top 10 Anomalias Detectadas no Trajeto Real
-| ID | Horário (UTC) | Regime | RPM | Temp (°C) | Vel (km/h) | RPM/Vel | Acel (m/s²) | ΔRPM | Score | Interpretação Física |
+> **Discussão (Equilíbrio entre Regimes):** com o aumento da base para `5.577` amostras ativas, a taxa de sinalização entre `idle` (`1,60 %`) e `driving` (`2,27 %`) tornou-se substancialmente mais equilibrada em torno da contaminação alvo (`2,00 %`), reduzindo a disparidade observada na 1ª coleta (`0,86 %` vs. `2,76 %`).
+
+### 4.3. Top 10 Anomalias Detectadas no Trajeto Real (Base Consolidada)
+| ID | Data / Horário (UTC) | Regime | RPM | Temp (°C) | Vel (km/h) | RPM/Vel | Acel (m/s²) | ΔRPM | Score | Interpretação Física |
 | :-: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
-| 500 | 18:32:21.590 | `idle` | 2583 | 88 | 0 | — *(516,6)* | 0,000 | +1930 | **−0,116** | Aceleração brusca em vazio com veículo parado |
-| 557 | 18:33:19.105 | `driving` | 3475 | 87 | 25 | 139,0 | **+6,108** | +1853 | **−0,106** | Pico de aceleração (defasagem de rede prevista no PR #10) |
-| 194 | 18:27:12.586 | `driving` | 3524 | 88 | 12 | 293,7 | 0,000 | +2000 | **−0,100** | Esticada de 1ª marcha em baixa velocidade |
-| 57 | 18:24:54.257 | `driving` | 3713 | 88 | 15 | 247,5 | 0,000 | +1443 | **−0,077** | Alta rotação em 1ª marcha (acima do P99 de `rpm_per_speed`) |
-| 54 | 18:24:51.255 | `driving` | 2270 | 88 | 6 | **378,3** | 0,000 | +1147 | **−0,074** | Maior razão `rpm/speed` de todo o trajeto (arrancada) |
-| 277 | 18:28:36.384 | `driving` | 2195 | 87 | 4 | — *(439,0)* | 0,000 | +1523 | **−0,069** | Saída da imobilidade com salto rápido de rotação |
-| 633 | 18:34:35.853 | `driving` | 3383 | 87 | 19 | 178,1 | +1,638 | +1924 | **−0,064** | Retomada forte em marcha baixa |
-| 1222 | 21:06:12.208 | `idle` | 1239 | **92** | 0 | — *(247,8)* | 0,000 | +1239 | **−0,062** | Partida a quente no teto térmico do dataset (92 °C) |
-| 120 | 18:25:57.863 | `driving` | 1222 | 85 | 18 | 67,9 | **−3,370** | −1663 | **−0,062** | Frenagem e queda brusca de rotação |
-| 691 | 18:36:07.685 | `driving` | 3095 | 87 | 17 | 182,1 | +1,810 | **+2351** | **−0,058** | Maior salto positivo de RPM ($\Delta\text{RPM} = +2351$) |
+| 557 | 16/11 18:33:19 | `driving` | 3475 | 87 | 25 | 139,0 | **+6,108** | +1853 | **−0,100** | Pico de aceleração (defasagem de rede prevista no PR #10) |
+| 500 | 16/11 18:32:21 | `idle` | 2583 | 88 | 0 | — *(516,6)* | 0,000 | +1930 | **−0,093** | Aceleração brusca em vazio com veículo parado |
+| 194 | 16/11 18:27:12 | `driving` | 3524 | 88 | 12 | 293,7 | 0,000 | +2000 | **−0,088** | Esticada de 1ª marcha em baixa velocidade |
+| 120 | 16/11 18:25:57 | `driving` | 1222 | 85 | 18 | 67,9 | **−3,370** | −1663 | **−0,085** | Frenagem e queda brusca de rotação |
+| 2223 | 19/11 19:49:14 | `driving` | 2460 | **80** | 9 | 273,3 | 0,000 | +1227 | **−0,072** | Arrancada forte em 1ª marcha ainda em fase de aquecimento |
+| 780 | 16/11 18:37:45 | `driving` | 3537 | 85 | 35 | 101,1 | +2,319 | +1493 | **−0,072** | Retomada intensa em marcha intermediária |
+| 2861 | 19/11 19:59:12 | `driving` | 1136 | 86 | 29 | 39,2 | **−2,750** | −1017 | **−0,065** | Desaceleração acentuada com queda rápida de giro |
+| 633 | 16/11 18:34:35 | `driving` | 3383 | 87 | 19 | 178,1 | +1,638 | +1924 | **−0,062** | Retomada forte em marcha baixa |
+| 57 | 16/11 18:24:54 | `driving` | 3713 | 88 | 15 | 247,5 | 0,000 | +1443 | **−0,062** | Alta rotação em 1ª marcha (acima do P99 de `rpm_per_speed`) |
+| 277 | 16/11 18:28:36 | `driving` | 2195 | 87 | 4 | — *(439,0)* | 0,000 | +1523 | **−0,062** | Saída da imobilidade com salto rápido de rotação |
 
-### 4.4. Validação com Anomalias Sintéticas Físicas
-Para validar a capacidade de generalização em cenários críticos de falha não presentes no trajeto normal de coleta, 12 amostras sintéticas distribuídas em três modos de falha foram submetidas ao modelo:
+### 4.4. Validação com Anomalias Sintéticas Físicas (Base Consolidada)
+Para validar a capacidade de generalização em cenários críticos de falha não presentes nos trajetos normais de coleta, as 12 amostras sintéticas distribuídas nos três modos de falha foram submetidas ao modelo retreinado:
 
-| Categoria | Descrição Física | Amostras | Detectadas | Taxa de Detecção | Score Médio | Score Mínimo |
+| Categoria | Descrição Física | Amostras | Detectadas | Taxa de Detecção | Score Médio (Iter. 1 → Iter. 2) | Score Mínimo (Iter. 2) |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| `overheating` | Superaquecimento (`112–126 °C`, $> 108\ ^\circ\text{C}$) | 4 | 4 | **100,0 %** | −0,5795 | −0,8460 |
-| `idle_overrev` | Sobre-rotação em marcha lenta (`3600–5800 RPM` a `0–1 km/h`) | 4 | 4 | **100,0 %** | −0,2830 | −0,4564 |
-| `gear_mismatch` | Relação `rpm/speed` incoerente (`4900–5600 RPM` a `10–14 km/h` e `950 RPM` a `115 km/h`) | 4 | 4 | **100,0 %** | −0,0673 | −0,0991 |
-| **Total Global** | **Bateria sintética de validação física** | **12** | **12** | **100,0 %** | **−0,3099** | **−0,8460** |
+| `overheating` | Superaquecimento (`112–126 °C`, $> 108\ ^\circ\text{C}$) | 4 | 4 | **100,0 %** | −0,5795 → **−0,3735** | −0,5872 |
+| `idle_overrev` | Sobre-rotação em marcha lenta (`3600–5800 RPM` a `0–1 km/h`) | 4 | 4 | **100,0 %** | −0,2830 → **−0,2497** | −0,4154 |
+| `gear_mismatch` | Relação `rpm/speed` incoerente (`4900–5600 RPM` a `10–14 km/h` e `950 RPM` a `115 km/h`) | 4 | 4 | **100,0 %** | −0,0673 → **−0,0535** | −0,0876 |
+| **Total Global** | **Bateria sintética de validação física** | **12** | **12** | **100,0 %** | **−0,3099 → −0,2256** | **−0,5872** |
+
+> **Discussão (Generalização e Ausência de Falsos Positivos):** com a inclusão do aquecimento do motor (`62–92 °C`) e de rodovia (`0–88 km/h`), a amplitude `P05–P95` de temperatura passou de `3 °C` para `5 °C` (`83–88 °C`) e a de velocidade de `51` para `64 km/h`. Como consequência matematicamente esperada, o modelo ampliou seu envelope de operação normal — reduzindo a magnitude absoluta dos scores sintéticos (ex.: `overheating` de `−0,5795` para `−0,3735`), **mas mantendo 100,0 % de detecção (12/12)** sobre todas as falhas físicas graves. Adicionalmente, a validação integrada via `venv\Scripts\pytest.exe backend/tests/test_alert_engine.py -vv` (**7/7 aprovados**, incluindo `test_normal_driving_trip_produces_zero_false_alerts_and_charts_use_utc_brt_scale`) confirmou **0 alertas falsos** ao longo de toda a faixa normal ampliada (`62–92 °C` e `0–88 km/h`).
 
 ---
 

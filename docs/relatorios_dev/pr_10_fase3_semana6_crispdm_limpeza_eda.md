@@ -159,49 +159,59 @@ Proposta do autor: dividir a janela da falha pelo número de pacotes do grupo (e
 
 ## 5. Resultados da EDA sobre os Dados Reais (`scripts/run_eda.py`)
 
-### 5.1. Data Quality Report
+> **Atualização CRISP-DM (20/11/2026 — Base Ampliada para Finalização da Monografia):** após a coleta inicial de `16/11/2026` (trajeto urbano com motor já aquecido, `2.074` registros brutos), foi realizada uma segunda campanha em `19/11/2026` abrangendo **fase de aquecimento do motor (`62 °C`), trânsito urbano intenso e trechos de rodovia com velocidade e rotação contínuas (até `88 km/h`)**. As tabelas abaixo consolidam os resultados da base completa (`16/11 + 19/11/2026`) e comparam a evolução frente à 1ª coleta.
 
-| Métrica | Valor |
-| :--- | :---: |
-| Registros brutos → limpos | 2074 → **2073** |
-| Removido: velocidade sentinela 255 km/h | 1 |
-| Demais regras (timestamp, duplicatas, ausentes, faixas físicas) | 0 |
-| Rajadas 4G mantidas (derivadas anuladas) | 177 |
-| Quedas longas de sinal (derivadas anuladas) | 24 |
-| Amostras com derivadas confiáveis | 1871 (90,3 %) |
+### 5.1. Data Quality Report (1ª Coleta vs. Base Consolidada)
+
+| Métrica | 1ª Coleta (16/11) | Base Consolidada (16/11 + 19/11) |
+| :--- | :---: | :---: |
+| Dias de coleta (BRT) | 1 (`2026-11-16`) | **2** (`2026-11-16`: `2.073` · `2026-11-19`: `3.617`) |
+| Registros brutos → limpos | 2074 → 2073 | 6851 → **5690** |
+| Removido: registros duplicados | 0 | **1160** |
+| Removido: velocidade sentinela 255 km/h | 1 | **1** |
+| Demais regras (timestamp, ausentes, faixas físicas) | 0 | **0** |
+| Rajadas 4G mantidas (`dt < 0,25 s`, derivadas anuladas) | 177 (8,5 %) | **177 (3,1 %)** |
+| Quedas longas de sinal (`dt > 2,5 s`, derivadas anuladas) | 24 | **43** |
+| Amostras com derivadas confiáveis | 1871 (90,3 %) | **5469 (96,1 %)** |
+
+> **Discussão de Qualidade (para a monografia):** a segunda coleta demonstrou na prática a eficácia de duas decisões da Semana 6: (i) a regra de deduplicação capturou e removeu automaticamente **1.160 registros duplicados** (retransmissões/sobreposição de ingestão), impedindo viés de frequência no treino; (ii) a proporção de amostras com derivadas temporais confiáveis subiu de `90,3 %` para **`96,1 %`**, uma vez que as `177` rajadas 4G permaneceram concentradas na 1ª coleta (enquanto a coleta de 19/11 manteve cadência estável sem novas rajadas `< 0,25 s`).
 
 ### 5.2. Regimes Operacionais
 
-| Regime | Amostras | Participação |
-| :--- | :---: | :---: |
-| Em movimento (`driving`) | 1231 | 59,38 % |
-| Marcha lenta (`idle`) | 818 | 39,46 % |
-| Motor desligado (`engine_off`) | 24 | 1,16 % |
+| Regime | 1ª Coleta (16/11) | Base Consolidada (5.690 limpos) | Participação Final |
+| :--- | :---: | :---: | :---: |
+| Em movimento (`driving`) | 1231 (59,38 %) | **3392** | **59,61 %** |
+| Marcha lenta (`idle`) | 818 (39,46 %) | **2185** | **38,40 %** |
+| Motor desligado (`engine_off`) | 24 (1,16 %) | **113** | **1,99 %** |
 
-### 5.3. Matriz de Correlação (Pearson)
+### 5.3. Matriz de Correlação (Pearson — Base Consolidada, `N = 5.690`)
 
 | | RPM | Temperatura | Velocidade | Aceleração |
 | :--- | :---: | :---: | :---: | :---: |
-| **RPM** | 1,000 | −0,634 | **0,820** | 0,161 |
-| **Temperatura** | −0,634 | 1,000 | −0,716 | 0,048 |
-| **Velocidade** | 0,820 | −0,716 | 1,000 | 0,052 |
-| **Aceleração** | 0,161 | 0,048 | 0,052 | 1,000 |
+| **RPM** | 1,000 | −0,080 | **0,755** | 0,152 |
+| **Temperatura** | −0,080 | 1,000 | −0,117 | 0,024 |
+| **Velocidade** | **0,755** | −0,117 | 1,000 | 0,053 |
+| **Aceleração** | 0,152 | 0,024 | 0,053 | 1,000 |
 
-Leitura: RPM e velocidade são fortemente correlacionados, como se espera numa transmissão mecânica. A correlação negativa da temperatura com velocidade/RPM é coerente com o maior fluxo de ar no radiador em movimento: a mediana é **88 °C em marcha lenta** contra **85 °C rodando**. Ainda assim, ela deve ser interpretada com cautela, porque há só um trajeto com o motor já aquecido (83–92 °C).
+> **Discussão Comparativa (1ª Coleta vs. Base Consolidada):** na 1ª coleta (trajeto único com motor já aquecido em `83–92 °C`), a correlação de Pearson entre temperatura e velocidade havia resultado em `−0,716` (e `−0,634` com RPM), tendo sido ressalvada como possível artefato da amostra restrita. Com a inclusão da 2ª campanha — que abrangeu aquecimento desde **`62 °C`**, trânsito congestionado e cruzeiro rodoviário até **`88 km/h`** — essa correlação caiu para **`−0,117`** (`Temp × Vel`) e **`−0,080`** (`Temp × RPM`), **confirmando a hipótese metodológica**: a temperatura do líquido de arrefecimento é fortemente regulada pela válvula termostática em torno de `85–88 °C` independentemente da velocidade instantânea após o aquecimento. Em contrapartida, a correlação estrutural **`RPM × Velocidade` manteve-se forte (`+0,755`)**, ligeiramente abaixo dos `+0,820` iniciais devido à entrada de marchas mais longas (4ª/5ª marcha em rodovia).
 
-### 5.4. Limiares Normais Preliminares (faixa P05–P95; alerta P99)
+### 5.4. Limiares Normais Consolidados (faixa P05–P95; alerta P99)
 
-| Escopo | Variável | P05 | Mediana | P95 | P99 |
-| :--- | :--- | :---: | :---: | :---: | :---: |
-| Marcha lenta | RPM | 935 | 952 | 1131 | 1305 |
-| Marcha lenta | Temperatura (°C) | 86 | 88 | 89 | 90 |
-| Em movimento | RPM | 948 | 2290 | 3527 | 3986 |
-| Em movimento | Temperatura (°C) | 84 | 85 | 87 | 88 |
-| Em movimento | Velocidade (km/h) | 5 | 33 | 56 | 64 |
-| Em movimento | Aceleração (m/s²) | −0,83 | 0,00 | 1,08 | 2,21 |
-| Em movimento | RPM/Velocidade | 42,1 | 63,8 | 193,0 | 235,9 |
+| Escopo | Variável | Amostras | Mín | P05 | Mediana | P95 | P99 | Máx |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| Global | RPM | 5690 | 0 | 935 | 1242 | 3229 | 3771 | 4343 |
+| Global | Temperatura (°C) | 5690 | 62 | 83 | 86 | 88 | 89 | 92 |
+| Global | Velocidade (km/h) | 5690 | 0 | 0 | 10 | 64 | 79 | 88 |
+| Global | Aceleração (m/s²) | 5469 | −5,23 | −0,74 | 0,00 | 0,83 | 1,65 | 6,29 |
+| Marcha lenta (`idle`) | RPM | 2185 | 306 | 936 | 951 | 1107 | 1230 | 2583 |
+| Marcha lenta (`idle`) | Temperatura (°C) | 2185 | **62** | **78** | 87 | 88 | 89 | 92 |
+| Em movimento (`driving`) | RPM | 3392 | 203 | 948 | 2299 | 3440 | 3960 | 4343 |
+| Em movimento (`driving`) | Temperatura (°C) | 3392 | 72 | 84 | 85 | 87 | 88 | 88 |
+| Em movimento (`driving`) | Velocidade (km/h) | 3392 | 3 | 5 | 30 | **70** | **83** | **88** |
+| Em movimento (`driving`) | Aceleração (m/s²) | 3231 | −4,74 | −0,83 | 0,00 | 1,10 | 1,93 | 6,29 |
+| Em movimento (`driving`) | RPM/Velocidade | 3151 | 16,2 | **33,8** | 64,4 | 200,4 | 239,0 | 378,3 |
 
-> **Observações:** (i) o máximo de aceleração (6,29 m/s²) e o mínimo (−4,74 m/s²) são fisicamente improváveis para o veículo e indicam valores defasados em torno de oscilações de rede. Ficam abaixo do teto de 15 m/s² herdado do frontend e são candidatos naturais a "anomalias de dado" na Semana 7. (ii) Os limiares descrevem **um único trajeto** e são preliminares; novas coletas (motor frio, rodovia, trânsito) ampliarão a representatividade.
+> **Observações para a Monografia:** (i) A ampliação do conjunto trouxe representatividade real de **três regimes complementares**: aquecimento térmico (`62–83 °C` em `idle`), trânsito urbano denso (`38,4 %` em marcha lenta) e cruzeiro rodoviário (P95 de velocidade saltou de `56` para **`70 km/h`**, máximo **`88 km/h`**, e P05 de `rpm_per_speed` caiu de `42,1` para **`33,8`**, caracterizando a 5ª marcha). (ii) Os picos extremos de aceleração (`+6,29 m/s²` e `−5,23 m/s²`) permanecem como assinaturas de defasagem de rede/transientes, naturalmente isolados pelo *Isolation Forest* na Semana 7.
 
 ---
 
