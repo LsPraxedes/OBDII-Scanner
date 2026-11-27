@@ -3,7 +3,7 @@
 **Projeto:** Central de Análise Veicular Preditiva (IoT)  
 **Curso:** Engenharia da Computação — Trabalho de Conclusão de Curso (TCC)  
 **Módulo:** Implantação do `IsolationForest` (`.pkl`), Motor de Alertas com *Debounce*, Timestamp de Origem (SNTP), API RESTful de Diagnóstico e Interface Final no Streamlit  
-**Commit Associado:** *pendente* (alterações locais da Fase 4 — Semana 8 / Code Freeze)  
+**Commit Associado:** `604f2cd` *(e `09396c6` no firmware ESP32 para timestamp SNTP)*  
 **Data:** 19 de Novembro de 2026  
 **Autor:** Lucas Praxedes `<praxedes158@gmail.com>`
 

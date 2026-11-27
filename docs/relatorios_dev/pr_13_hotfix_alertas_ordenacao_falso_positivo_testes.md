@@ -3,7 +3,7 @@
 **Projeto:** Central de Análise Veicular Preditiva (IoT)  
 **Curso:** Engenharia da Computação — Trabalho de Conclusão de Curso (TCC)  
 **Módulo:** Governança de Alertas Preditivos (FastAPI + Streamlit) e Determinismo de Testes Automatizados  
-**Commit Associado:** *pendente* (hotfix pós-Semana 8 sobre `09396c6`)  
+**Commit Associado:** `604f2cd` *(consolidado com PR #12 sobre `09396c6`)*  
 **Data:** 27 de Novembro de 2026  
 **Autor:** Lucas Praxedes `<praxedes158@gmail.com>`
 
