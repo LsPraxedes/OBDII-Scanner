@@ -86,6 +86,7 @@ docs/latex/TCC_II/imagens
 docs/latex/TCC_II/rev
 *.synctex.gz
 *.log
+*.fdb_latexmk
 
 # ESP-IDF Build & Binaries
 build/
